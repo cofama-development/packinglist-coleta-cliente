@@ -1,8 +1,7 @@
 import { Link, useLoaderData } from 'react-router-dom'
 import ProgressBar from '@/components/ProgressBar'
 import { formatDate } from '@/lib/format'
-import { USING_MOCKS } from '@/services/config'
-import { resetColetasMock, type PackinglistResumo } from '@/services/coletas'
+import type { PackinglistResumo } from '@/services/coletas'
 
 function situacao(p: PackinglistResumo) {
   if (p.total > 0 && p.coletados === p.total) return { label: 'Completa', tone: 'ok' }
@@ -46,19 +45,9 @@ export default function Home() {
         </ul>
       )}
 
-      {USING_MOCKS && (
+      {import.meta.env.DEV && (
         <div className="dev">
-          <Link to="/dev/qrcodes">QR codes de teste</Link>
-          <button
-            type="button"
-            className="btn btn--ghost"
-            onClick={() => {
-              resetColetasMock()
-              window.location.reload()
-            }}
-          >
-            Resetar coletas
-          </button>
+          <Link to="/dev/qrcodes">QR codes de teste (somente dev)</Link>
         </div>
       )}
     </>

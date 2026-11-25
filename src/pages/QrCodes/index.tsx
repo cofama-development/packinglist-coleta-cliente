@@ -2,7 +2,7 @@ import { QRCodeSVG } from 'qrcode.react'
 import { Link, useLoaderData } from 'react-router-dom'
 import type { PackinglistDetalhe } from '@/services/coletas'
 
-/** Tela de apoio (somente mocks): gera os QR codes dos volumes para escanear com o celular. */
+/** Tela de apoio (somente dev): gera os QR codes dos volumes para escanear com o celular. */
 export default function QrCodes() {
   const detalhes = useLoaderData() as PackinglistDetalhe[]
 

@@ -2,7 +2,7 @@
 
 PWA mobile-first para o **cliente** acompanhar as packinglists que chegaram até ele e **coletar cada volume lendo o QR code com a câmera do celular**, validando a coleta no banco de dados.
 
-> **Estado atual:** o app roda com **dados mockados** (`/mocks`) para visualização e validação do fluxo. A camada de requisições reais ao Supabase (`src/api`) já está pronta, mas ainda não está ligada às telas. Veja [Migrando dos mocks para o Supabase](#migrando-dos-mocks-para-o-supabase).
+> **Estado atual:** integrado ao **Supabase** (projeto `biujlwdyoyvpvjqldhef`). Os dados de demonstração estão em `supabase/seed.sql`.
 
 ## Sumário
 
@@ -14,7 +14,7 @@ PWA mobile-first para o **cliente** acompanhar as packinglists que chegaram até
 - [Estrutura do projeto](#estrutura-do-projeto)
 - [Arquitetura](#arquitetura)
 - [Modelo de dados](#modelo-de-dados)
-- [Migrando dos mocks para o Supabase](#migrando-dos-mocks-para-o-supabase)
+- [Banco de dados (Supabase)](#banco-de-dados-supabase)
 - [PWA](#pwa)
 - [Versões fixadas](#versões-fixadas)
 
@@ -34,6 +34,7 @@ Resultado de cada leitura de QR code:
 | `ja_coletado` | Volume já tinha coleta registrada | Amarelo, informa data/hora da coleta anterior |
 | `outra_packinglist` | O volume é do cliente, mas de outra packinglist | Vermelho, informa a PL correta |
 | `nao_encontrado` | Código inexistente ou de outro cliente | Vermelho (não revela se o volume existe para outro cliente) |
+| `packinglist_finalizada` | A packinglist está com `finalizado = true` | Vermelho; a tela não aceita novas coletas |
 
 Detalhes de comportamento:
 
@@ -41,7 +42,8 @@ Detalhes de comportamento:
 - Enquanto uma coleta está sendo registrada, novas leituras são ignoradas.
 - Há um campo para **digitar o código manualmente**, caso a câmera falhe ou não esteja disponível (ex.: desktop).
 - Rotas protegidas: sem sessão, qualquer rota redireciona para `/login`; com sessão, `/login` redireciona para `/`.
-- Packinglist de outro cliente se comporta como inexistente (404), imitando o RLS do banco.
+- Packinglist de outro cliente se comporta como inexistente (404): o RLS do banco já esconde os dados e o app trata o caso.
+- `finalizado = true` bloqueia novas coletas (regra da política de INSERT em `coletas`).
 
 ## Stack e dependências
 
@@ -75,9 +77,9 @@ yarn install
 yarn dev
 ```
 
-O app abre em `http://localhost:5173`. No modo mock **não é necessário configurar nada** (nem `.env`).
+O app abre em `http://localhost:5173`. Antes, configure as variáveis de ambiente.
 
-### Variáveis de ambiente (apenas para a integração com o Supabase)
+### Variáveis de ambiente
 
 ```bash
 cp .env.example .env.local
@@ -86,7 +88,7 @@ cp .env.example .env.local
 | Variável | Descrição |
 |---|---|
 | `VITE_SUPABASE_URL` | URL do projeto (já preenchida no `.env.example`) |
-| `VITE_SUPABASE_ANON_KEY` | Chave *anon* — Dashboard → Project Settings → API |
+| `VITE_SUPABASE_ANON_KEY` | Chave *anon* (pública por design) — Dashboard → Project Settings → API, ou `supabase projects api-keys --project-ref <ref>` |
 
 `.env` e `.env.local` estão no `.gitignore`. Nunca commite chaves.
 
@@ -106,8 +108,8 @@ Ainda **não há testes automatizados**.
 
 ### 1. Fluxo completo no computador
 
-1. `yarn dev` e abra `http://localhost:5173`.
-2. Entre com uma conta de demonstração (também exibidas na tela de login):
+1. Configure o `.env.local` e rode `yarn dev` (`http://localhost:5173`).
+2. Entre com uma conta de demonstração (criadas por `supabase/seed.sql`):
 
    | E-mail | Senha | Cliente | Observação |
    |---|---|---|---|
@@ -118,6 +120,8 @@ Ainda **não há testes automatizados**.
 3. Na Home confira que cada usuário vê **apenas** as packinglists do seu cliente.
 4. Abra uma packinglist. Sem câmera, use o campo de digitação com códigos como `PL1001-V003`.
 
+Estado inicial do seed: PL 1001 com 2/6 coletados, PL 1002 com 0/4, PL 1003 com 3/3 (e `finalizado = true`, então mostra o aviso em vez do scanner) e PL 2001 (Beta) com 0/3.
+
 ### 2. Testando o scanner com a câmera do celular
 
 A câmera só funciona em **HTTPS** (ou `localhost`). Opções:
@@ -127,18 +131,17 @@ A câmera só funciona em **HTTPS** (ou `localhost`). Opções:
 
 Com o app aberto no celular:
 
-1. No computador, entre no app e clique em **“QR codes de teste”** no rodapé da Home (`/dev/qrcodes`). Ela exibe o QR de cada volume.
+1. No computador (em `yarn dev`), entre no app e clique em **“QR codes de teste”** no rodapé da Home (`/dev/qrcodes`, existe só em desenvolvimento). Ela exibe o QR de cada volume visível ao usuário.
 2. No celular, abra uma packinglist e aponte a câmera para a tela do computador.
 3. Valide cada cenário:
-   - QR de um volume pendente da PL aberta → **coletado** (vai para a aba *Coletados*, o progresso sobe).
+   - QR de um volume pendente da PL aberta → **coletado** (vai para *Coletados*, o progresso sobe).
    - Escanear o mesmo QR de novo → **já coletado**.
    - QR de um volume de **outra** packinglist do mesmo cliente → **outra packinglist**.
    - Código inválido (digite `ABC` no campo manual) → **não reconhecido**.
-   - Logado como `alfa`, tentar `PL2001-V001` (volume do cliente Beta) → **não reconhecido**.
-4. Recarregue a página: as coletas permanecem (ficam no `localStorage`).
-5. Para voltar ao estado inicial, use **“Resetar coletas”** no rodapé da Home.
+   - Logado como `alfa`, digitar `PL2001-V001` (volume do cliente Beta) → **não reconhecido**.
+4. Recarregue a página: as coletas permanecem (estão no banco).
 
-Estado inicial dos mocks: PL 1001 com 2/6 coletados, PL 1002 com 0/4 e PL 1003 com 3/3 (completa — mostra a mensagem de conclusão em vez do scanner).
+> As coletas são gravadas no banco real e **não há DELETE** liberado ao app. Para refazer os testes, remova as coletas pelo SQL Editor (`delete from coletas where id not like 'c0000000%'`) ou reexecute o seed em um banco limpo.
 
 ### 3. Testando o PWA
 
@@ -156,13 +159,15 @@ yarn build
 ## Estrutura do projeto
 
 ```
-mocks/                 Dados mockados (espelham o schema do banco)
+supabase/
+├── seed.sql           Dados de demonstração (clientes, usuários, PLs, volumes, coletas)
+└── migrations/        Alterações de banco (GRANTs)
 public/                Ícones do PWA
 src/
 ├── api/               Requisições reais ao Supabase (uma função por operação)
-├── services/          Camada usada pela UI (hoje baseada em mocks)
+├── services/          Camada usada pela UI (regras de negócio sobre src/api)
 ├── routes/            Definição das rotas e loaders (auth + dados)
-├── pages/             Login, Home, Coleta, QrCodes (dev), NotFound
+├── pages/             Login, Home, Coleta, QrCodes (só dev), NotFound
 ├── components/        AppLayout, QrScanner, ProgressBar, RouteError
 ├── lib/               Client do Supabase e formatadores
 └── types/             Tipos gerados do banco + helpers
@@ -174,10 +179,10 @@ src/
 
 O roteamento usa o *data router* do react-router (`src/routes/index.tsx`). A autenticação é aplicada nos **loaders** (`src/routes/loaders.ts`): `requireSession()` lança `redirect('/login')` quando não há sessão. A rota-layout `app` carrega a `Session` e as páginas filhas a leem com `useRouteLoaderData('app')`. Os dados de cada página chegam via `useLoaderData()`, portanto não há `useEffect` de busca de dados.
 
-### Duas camadas de dados
+### Camadas de dados
 
-- **`src/services/`** — é o que a UI chama (`auth.ts`, `coletas.ts`). Hoje usa `/mocks`; sessão e coletas são persistidas no `localStorage` (`pl:session`, `pl:mock:coletas`). A constante `USING_MOCKS` (`src/services/config.ts`) controla os elementos só de demonstração (credenciais na tela de login, QR de teste, botão de reset).
 - **`src/api/`** — funções isoladas de requisição ao Supabase, uma por operação, organizadas por tabela (`clientes`, `packinglists`, `volumes`, `coletas`, `perfis`) mais `auth` e `rpc` (`meu_cliente_id`, `eh_admin`).
+- **`src/services/`** — o que a UI chama (`auth.ts`, `coletas.ts`). Compõe as funções de `src/api` e concentra as regras: bloquear perfil inativo, contar progresso, classificar o resultado de uma leitura de QR (`registrarColeta`). A sessão é mantida pelo próprio `supabase-js`.
 
 ### Tratamento de erros (`src/api/errors.ts`)
 
@@ -203,7 +208,7 @@ try {
 }
 ```
 
-> `src/lib/supabase.ts` lança erro na importação se as variáveis `VITE_SUPABASE_*` não existirem. Por isso, em modo mock importe `@/api/errors` diretamente e **não** `@/api` (index) nem `@/lib/supabase`.
+> `src/lib/supabase.ts` lança erro na importação se as variáveis `VITE_SUPABASE_*` não existirem.
 
 ### Scanner (`src/components/QrScanner.tsx`)
 
@@ -225,15 +230,19 @@ Funções: `meu_cliente_id()` e `eh_admin()`. O conteúdo do QR code de um volum
 
 Para atualizar os tipos após mudar o banco: `yarn gen:types`.
 
-## Migrando dos mocks para o Supabase
+## Banco de dados (Supabase)
 
-1. Configure `.env.local` com a anon key.
-2. Reimplemente as funções de `src/services/auth.ts` e `src/services/coletas.ts` sobre `src/api/*`, **mantendo as mesmas assinaturas e tipos de retorno** (`Session`, `PackinglistResumo`, `PackinglistDetalhe`, `ResultadoColeta`). Assim, páginas e loaders não mudam. Sugestão:
-   - `signIn` → `api/auth.signIn` + `api/perfis.getPerfil` (bloquear se `ativo = false`) + `api/clientes.getCliente`.
-   - `listPackinglistsDoCliente` → `api/packinglists.listPackinglists({ clienteId })` + contagem de volumes/coletas.
-   - `registrarColeta` → buscar volume por `getVolumeByQrCode` e inserir com `createColeta`; mapear `CONFLICT` para `ja_coletado` e `NOT_FOUND` para `nao_encontrado`.
-3. Garanta as políticas de **RLS** no Supabase: o cliente só deve enxergar suas packinglists/volumes e só inserir coletas dos seus volumes. O app confia no RLS para isolar clientes.
-4. Defina `USING_MOCKS = false` (some a UI de demonstração) e remova a rota `/dev/qrcodes` se desejar.
+- **RLS** ativo nas 5 tabelas: cada usuário só enxerga as packinglists/volumes/coletas do seu cliente (via `meu_cliente_id()`); `eh_admin()` enxerga tudo. O INSERT em `coletas` exige `user_id = auth.uid()`, volume ativo, packinglist **não finalizada** e do cliente do usuário.
+- **GRANTs**: o role `authenticated` tem apenas `SELECT` nas 5 tabelas e `INSERT` em `coletas` (`supabase/migrations/20261125170000_grants_authenticated.sql`). `anon` não tem acesso. Sem esses privilégios o PostgREST responde `permission denied` antes mesmo do RLS.
+- **Seed**: `supabase/seed.sql` (idempotente) cria 2 clientes, 3 usuários no Auth (senha de demonstração `123456`), 3 perfis, 4 packinglists, 16 volumes e 5 coletas. Aplicar:
+
+  ```bash
+  npx supabase db query --remote=<project-ref> --file supabase/seed.sql
+  ```
+
+  A CLI pede confirmação (`--yes`) para escrever em projetos *production*.
+
+> **Atenção:** as credenciais de demonstração são fracas e públicas neste README. Troque as senhas ou apague esses usuários (`auth.users` + `perfis`) antes de usar o projeto com clientes reais.
 
 ## PWA
 

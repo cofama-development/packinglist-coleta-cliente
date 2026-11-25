@@ -1,13 +1,12 @@
-import { Outlet, useNavigate, useRouteLoaderData } from 'react-router-dom'
-import { Link } from 'react-router-dom'
+import { Link, Outlet, useNavigate, useRouteLoaderData } from 'react-router-dom'
 import { signOut, type Session } from '@/services/auth'
 
 export default function AppLayout() {
   const session = useRouteLoaderData('app') as Session
   const navigate = useNavigate()
 
-  function handleSignOut() {
-    signOut()
+  async function handleSignOut() {
+    await signOut().catch(() => {})
     navigate('/login', { replace: true })
   }
 

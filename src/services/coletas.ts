@@ -1,7 +1,9 @@
 import { ApiError } from '@/api/errors'
+import { createColeta, listColetas } from '@/api/coletas'
+import { getPackinglist, listPackinglists } from '@/api/packinglists'
+import { getVolumeByQrCode, listVolumes } from '@/api/volumes'
+import { supabase } from '@/lib/supabase'
 import type { Tables } from '@/types'
-import { mockColetas, mockPackinglists, mockVolumes } from '@mocks'
-import { delay } from './config'
 
 export type Packinglist = Tables<'packinglists'>
 export type Volume = Tables<'volumes'>
@@ -24,100 +26,90 @@ export type ResultadoColeta =
   | { status: 'ja_coletado'; volume: VolumeComColeta }
   | { status: 'outra_packinglist'; volume: Volume }
   | { status: 'nao_encontrado' }
+  | { status: 'packinglist_finalizada'; volume: Volume }
 
-// ---- "banco" em memória, persistido no localStorage para sobreviver a reloads ----
-const COLETAS_KEY = 'pl:mock:coletas'
+// O RLS já restringe tudo ao cliente do usuário logado; os filtros abaixo são apenas refinamento.
 
-function loadColetas(): Coleta[] {
-  try {
-    const raw = localStorage.getItem(COLETAS_KEY)
-    if (raw) return JSON.parse(raw) as Coleta[]
-  } catch {
-    /* usa o inicial */
-  }
-  return [...mockColetas]
-}
-
-function saveColetas(coletas: Coleta[]) {
-  try {
-    localStorage.setItem(COLETAS_KEY, JSON.stringify(coletas))
-  } catch {
-    throw new ApiError('Não foi possível salvar a coleta neste navegador.', 'UNKNOWN')
-  }
-}
-
-/** Apaga as coletas salvas e volta ao estado inicial dos mocks. */
-export function resetColetasMock() {
-  try {
-    localStorage.removeItem(COLETAS_KEY)
-  } catch {
-    /* ignora */
-  }
-}
-
-// ---- consultas ----
 export async function listPackinglistsDoCliente(clienteId: number): Promise<PackinglistResumo[]> {
-  await delay()
-  const coletas = loadColetas()
-  return mockPackinglists
-    .filter((p) => p.cliente_id === clienteId)
-    .sort((a, b) => b.publicado_em.localeCompare(a.publicado_em))
-    .map((p) => {
-      const volumes = mockVolumes.filter((v) => v.packinglist_id === p.id && v.ativo)
-      const coletados = volumes.filter((v) => coletas.some((c) => c.volume_id === v.id)).length
-      return { ...p, total: volumes.length, coletados }
-    })
+  const [packinglists, coletas] = await Promise.all([
+    listPackinglists({ clienteId }),
+    listColetas(),
+  ])
+  const ids = packinglists.map((p) => p.id)
+  if (ids.length === 0) return []
+
+  // uma consulta só para os volumes de todas as packinglists
+  const { data, error } = await supabase
+    .from('volumes')
+    .select('id, packinglist_id')
+    .in('packinglist_id', ids)
+    .eq('ativo', true)
+  if (error) throw new ApiError('Listar volumes: erro ao consultar.', 'UNKNOWN', error)
+
+  const coletados = new Set(coletas.map((c) => c.volume_id))
+  return packinglists.map((p) => {
+    const volumes = (data ?? []).filter((v) => v.packinglist_id === p.id)
+    return {
+      ...p,
+      total: volumes.length,
+      coletados: volumes.filter((v) => coletados.has(v.id)).length,
+    }
+  })
 }
 
 export async function getPackinglistDetalhe(
   id: number,
   clienteId: number,
 ): Promise<PackinglistDetalhe> {
-  await delay()
-  const packinglist = mockPackinglists.find((p) => p.id === id && p.cliente_id === clienteId)
-  // packinglist de outro cliente se comporta como inexistente (igual a RLS)
-  if (!packinglist) throw new ApiError('Packinglist não encontrada.', 'NOT_FOUND')
+  const packinglist = await getPackinglist(id)
+  if (packinglist.cliente_id !== clienteId) {
+    throw new ApiError('Packinglist não encontrada.', 'NOT_FOUND')
+  }
+  const [volumes, coletas] = await Promise.all([listVolumes(id), listColetas()])
+  const porVolume = new Map(coletas.map((c) => [c.volume_id, c]))
 
-  const coletas = loadColetas()
-  const volumes = mockVolumes
-    .filter((v) => v.packinglist_id === id && v.ativo)
-    .sort((a, b) => (a.seq_volume ?? 0) - (b.seq_volume ?? 0))
-    .map((v) => ({ ...v, coleta: coletas.find((c) => c.volume_id === v.id) ?? null }))
-
-  return { packinglist, volumes }
+  return {
+    packinglist,
+    volumes: volumes
+      .filter((v) => v.ativo)
+      .map((v) => ({ ...v, coleta: porVolume.get(v.id) ?? null })),
+  }
 }
 
-// ---- coleta ----
 export async function registrarColeta(params: {
   packinglistId: number
   clienteId: number
   userId: string
   qrCode: string
 }): Promise<ResultadoColeta> {
-  await delay(150)
   const qrCode = params.qrCode.trim()
-  const volume = mockVolumes.find((v) => v.qr_code === qrCode && v.ativo)
-  if (!volume) return { status: 'nao_encontrado' }
 
-  const packinglistDoVolume = mockPackinglists.find((p) => p.id === volume.packinglist_id)
-  // volume de outro cliente = "não encontrado" (não vaza informação)
-  if (!packinglistDoVolume || packinglistDoVolume.cliente_id !== params.clienteId) {
-    return { status: 'nao_encontrado' }
+  let volume: Volume
+  try {
+    volume = await getVolumeByQrCode(qrCode)
+  } catch (err) {
+    // volume inexistente ou de outro cliente (RLS esconde): mesma resposta
+    if (err instanceof ApiError && err.code === 'NOT_FOUND') return { status: 'nao_encontrado' }
+    throw err
   }
+  if (!volume.ativo) return { status: 'nao_encontrado' }
   if (volume.packinglist_id !== params.packinglistId) {
     return { status: 'outra_packinglist', volume }
   }
 
-  const coletas = loadColetas()
-  const existente = coletas.find((c) => c.volume_id === volume.id)
-  if (existente) return { status: 'ja_coletado', volume: { ...volume, coleta: existente } }
+  const packinglist = await getPackinglist(params.packinglistId)
+  if (packinglist.finalizado) return { status: 'packinglist_finalizada', volume }
 
-  const coleta: Coleta = {
-    id: crypto.randomUUID(),
-    volume_id: volume.id,
-    user_id: params.userId,
-    coletado_em: new Date().toISOString(),
+  try {
+    const coleta = await createColeta({ volume_id: volume.id, user_id: params.userId })
+    return { status: 'coletado', volume: { ...volume, coleta } }
+  } catch (err) {
+    if (err instanceof ApiError && err.code === 'CONFLICT') {
+      // volume_id é único: já existe coleta
+      const coletas = await listColetas()
+      const existente = coletas.find((c) => c.volume_id === volume.id)
+      if (existente) return { status: 'ja_coletado', volume: { ...volume, coleta: existente } }
+    }
+    throw err
   }
-  saveColetas([...coletas, coleta])
-  return { status: 'coletado', volume: { ...volume, coleta } }
 }

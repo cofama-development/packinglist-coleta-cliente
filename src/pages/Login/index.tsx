@@ -2,7 +2,6 @@ import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ApiError } from '@/api/errors'
 import { signIn } from '@/services/auth'
-import { USING_MOCKS } from '@/services/config'
 
 export default function Login() {
   const navigate = useNavigate()
@@ -60,14 +59,6 @@ export default function Login() {
           {loading ? 'Entrando…' : 'Entrar'}
         </button>
 
-        {USING_MOCKS && (
-          <div className="hint">
-            <strong>Modo demonstração</strong>
-            <span>alfa@cliente.com / 123456</span>
-            <span>beta@cliente.com / 123456</span>
-            <span>inativo@cliente.com / 123456 (bloqueado)</span>
-          </div>
-        )}
       </form>
     </div>
   )

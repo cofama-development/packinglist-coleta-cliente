@@ -75,6 +75,9 @@ export default function Coleta() {
               message: `Este volume pertence à PL #${r.volume.packinglist_id}, não a esta packinglist.`,
             })
             break
+          case 'packinglist_finalizada':
+            mostrar({ tone: 'error', message: 'Esta packinglist já foi finalizada e não aceita novas coletas.' })
+            break
           case 'nao_encontrado':
             mostrar({ tone: 'error', message: `QR code "${code}" não reconhecido.` })
             break
@@ -117,8 +120,12 @@ export default function Coleta() {
         <ProgressBar value={coletados} total={volumes.length} />
       </div>
 
-      {completo ? (
-        <div className="alert alert--ok">Todos os volumes desta packinglist foram coletados.</div>
+      {completo || packinglist.finalizado ? (
+        <div className={completo ? 'alert alert--ok' : 'alert alert--error'}>
+          {completo
+            ? 'Todos os volumes desta packinglist foram coletados.'
+            : 'Esta packinglist foi finalizada e não aceita novas coletas.'}
+        </div>
       ) : (
         <>
           <QrScanner onScan={processar} />

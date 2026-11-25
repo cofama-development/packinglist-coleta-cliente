@@ -1,58 +1,64 @@
+import { signIn as apiSignIn, signOut as apiSignOut, getSession as apiGetSession } from '@/api/auth'
 import { ApiError } from '@/api/errors'
-import { mockClientes, mockPerfis, mockUsers } from '@mocks'
-import { delay } from './config'
+import { getCliente } from '@/api/clientes'
+import { getPerfil } from '@/api/perfis'
 
 export interface Session {
   userId: string
   email: string
-  nome: string
   clienteId: number
   clienteNome: string
 }
 
-const KEY = 'pl:session'
-
-export function getSession(): Session | null {
-  try {
-    const raw = localStorage.getItem(KEY)
-    return raw ? (JSON.parse(raw) as Session) : null
-  } catch {
-    return null
-  }
-}
-
+/** Autentica e carrega o perfil/cliente. Perfil inativo ou inexistente é bloqueado. */
 export async function signIn(email: string, senha: string): Promise<Session> {
-  await delay()
-  const user = mockUsers.find(
-    (u) => u.email.toLowerCase() === email.trim().toLowerCase() && u.senha === senha,
-  )
-  if (!user) throw new ApiError('E-mail ou senha inválidos.', 'UNAUTHORIZED')
-
-  const perfil = mockPerfis.find((p) => p.user_id === user.id)
-  if (!perfil || !perfil.ativo) {
-    throw new ApiError('Usuário inativo ou sem cliente vinculado.', 'FORBIDDEN')
-  }
-
-  const cliente = mockClientes.find((c) => c.id === perfil.cliente_id)
-  const session: Session = {
-    userId: user.id,
-    email: user.email,
-    nome: user.nome,
-    clienteId: perfil.cliente_id,
-    clienteNome: cliente?.nome ?? '',
-  }
+  const auth = await apiSignIn(email.trim(), senha)
   try {
-    localStorage.setItem(KEY, JSON.stringify(session))
-  } catch {
-    throw new ApiError('Não foi possível salvar a sessão neste navegador.', 'UNKNOWN')
+    const perfil = await getPerfil(auth.user.id)
+    if (!perfil.ativo) {
+      throw new ApiError('Usuário inativo. Entre em contato com o suporte.', 'FORBIDDEN')
+    }
+    const cliente = await getCliente(perfil.cliente_id)
+    return {
+      userId: auth.user.id,
+      email: auth.user.email ?? email,
+      clienteId: perfil.cliente_id,
+      clienteNome: cliente.nome,
+    }
+  } catch (err) {
+    await apiSignOut().catch(() => {})
+    if (err instanceof ApiError && err.code === 'NOT_FOUND') {
+      throw new ApiError('Usuário sem cliente vinculado.', 'FORBIDDEN', err)
+    }
+    throw err
   }
-  return session
 }
 
-export function signOut(): void {
+/** Restaura a sessão (persistida pelo supabase-js) com os dados do perfil; null se não logado. */
+export async function getSession(): Promise<Session | null> {
+  const auth = await apiGetSession()
+  if (!auth) return null
   try {
-    localStorage.removeItem(KEY)
-  } catch {
-    /* ignora */
+    const perfil = await getPerfil(auth.user.id)
+    if (!perfil.ativo) {
+      await apiSignOut().catch(() => {})
+      return null
+    }
+    const cliente = await getCliente(perfil.cliente_id)
+    return {
+      userId: auth.user.id,
+      email: auth.user.email ?? '',
+      clienteId: perfil.cliente_id,
+      clienteNome: cliente.nome,
+    }
+  } catch (err) {
+    if (err instanceof ApiError && (err.code === 'NOT_FOUND' || err.code === 'UNAUTHORIZED')) {
+      return null
+    }
+    throw err
   }
+}
+
+export async function signOut(): Promise<void> {
+  await apiSignOut()
 }

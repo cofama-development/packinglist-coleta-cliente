@@ -32,7 +32,6 @@ export default defineConfig({
   ],
   resolve: {
     alias: {
-      '@mocks': path.resolve(import.meta.dirname, 'mocks'),
       '@': path.resolve(import.meta.dirname, 'src'),
     },
   },

@@ -19,7 +19,9 @@ const router = createBrowserRouter([
     children: [
       { index: true, element: <Home />, loader: homeLoader },
       { path: 'packinglists/:id', element: <Coleta />, loader: coletaLoader },
-      { path: 'dev/qrcodes', element: <QrCodes />, loader: qrCodesLoader },
+      ...(import.meta.env.DEV
+        ? [{ path: 'dev/qrcodes', element: <QrCodes />, loader: qrCodesLoader }]
+        : []),
       { path: '*', element: <NotFound /> },
     ],
   },
