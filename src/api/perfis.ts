@@ -1,4 +1,4 @@
-import { supabase } from '@/lib/supabase'
+import { supabase, type QueryData } from '@/lib/supabase'
 import type { Tables, TablesInsert, TablesUpdate } from '@/types'
 import { unwrap } from './errors'
 
@@ -18,3 +18,9 @@ export const updatePerfil = (userId: string, changes: TablesUpdate<'perfis'>) =>
     'Atualizar perfil',
     supabase.from('perfis').update(changes).eq('user_id', userId).select().single(),
   )
+
+/** Perfil e nome do cliente em uma única consulta. */
+export const getPerfilComCliente = (userId: string) => {
+  const query = supabase.from('perfis').select('*, clientes(nome)').eq('user_id', userId).single()
+  return unwrap<QueryData<typeof query>>('Buscar perfil', query)
+}

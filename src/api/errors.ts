@@ -1,4 +1,5 @@
-import type { PostgrestError, AuthError } from '@supabase/supabase-js'
+import type { AuthError } from '@supabase/auth-js'
+import type { PostgrestError } from '@supabase/postgrest-js'
 
 export type ApiErrorCode =
   | 'NOT_FOUND'

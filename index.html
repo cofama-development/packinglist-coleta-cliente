@@ -4,13 +4,24 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#0f766e" />
+    <meta name="description" content="Acompanhe suas packinglists e colete os volumes pelo QR code." />
+    <link rel="preconnect" href="%VITE_SUPABASE_URL%" crossorigin />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>PL Clientes</title>
+    <style>
+      .splash { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: system-ui, sans-serif; color: #526074; }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Pintado antes do JavaScript carregar (ver components/Splash.tsx) -->
+      <div class="splash" role="status">
+        <img src="/icon.svg" alt="" width="64" height="64" />
+        <p>Carregando…</p>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

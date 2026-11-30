@@ -1,8 +1,10 @@
-import { useCallback, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLoaderData, useRouteLoaderData } from 'react-router-dom'
 import { ApiError } from '@/api/errors'
+import ManualForm from '@/components/ManualForm'
 import ProgressBar from '@/components/ProgressBar'
 import QrScanner from '@/components/QrScanner'
+import VolumeItem from '@/components/VolumeItem'
 import { formatDateTime } from '@/lib/format'
 import type { Session } from '@/services/auth'
 import {
@@ -24,11 +26,12 @@ export default function Coleta() {
   const [feedback, setFeedback] = useState<Feedback | null>(null)
   const [destaque, setDestaque] = useState<number | null>(null)
   const [filtro, setFiltro] = useState<Filtro>('todos')
-  const [manual, setManual] = useState('')
 
   const busy = useRef(false)
   const last = useRef<{ code: string; at: number } | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
+  useEffect(() => () => clearTimeout(timer.current), [])
 
   const coletados = volumes.filter((v) => v.coleta).length
   const completo = volumes.length > 0 && coletados === volumes.length
@@ -52,18 +55,19 @@ export default function Coleta() {
       try {
         const r = await registrarColeta({
           packinglistId: packinglist.id,
-          clienteId: session.clienteId,
           userId: session.userId,
           qrCode: code,
+          volumes,
         })
+        if (r.status === 'coletado' || r.status === 'ja_coletado') {
+          setVolumes((prev) => prev.map((v) => (v.id === r.volume.id ? r.volume : v)))
+          setDestaque(r.volume.id)
+        }
         switch (r.status) {
           case 'coletado':
-            setVolumes((prev) => prev.map((v) => (v.id === r.volume.id ? r.volume : v)))
-            setDestaque(r.volume.id)
             mostrar({ tone: 'ok', message: `Volume ${r.volume.volume ?? r.volume.qr_code} coletado!` })
             break
           case 'ja_coletado':
-            setDestaque(r.volume.id)
             mostrar({
               tone: 'warn',
               message: `Volume ${r.volume.volume ?? r.volume.qr_code} já foi coletado em ${formatDateTime(r.volume.coleta!.coletado_em)}.`,
@@ -91,14 +95,8 @@ export default function Coleta() {
         busy.current = false
       }
     },
-    [packinglist.id, session.clienteId, session.userId, mostrar],
+    [packinglist.id, session.userId, volumes, mostrar],
   )
-
-  function handleManual(e: FormEvent) {
-    e.preventDefault()
-    void processar(manual)
-    setManual('')
-  }
 
   const visiveis = volumes.filter((v) =>
     filtro === 'todos' ? true : filtro === 'coletados' ? v.coleta : !v.coleta,
@@ -129,16 +127,7 @@ export default function Coleta() {
       ) : (
         <>
           <QrScanner onScan={processar} />
-          <form className="manual" onSubmit={handleManual}>
-            <input
-              type="text"
-              placeholder="Ou digite o código (ex.: PL1001-V003)"
-              value={manual}
-              onChange={(e) => setManual(e.target.value)}
-              autoCapitalize="characters"
-            />
-            <button type="submit" className="btn">Coletar</button>
-          </form>
+          <ManualForm onSubmit={processar} />
         </>
       )}
 
@@ -165,22 +154,7 @@ export default function Coleta() {
 
       <ul className="list">
         {visiveis.map((v) => (
-          <li
-            key={v.id}
-            className={`card volume${v.coleta ? ' volume--ok' : ''}${destaque === v.id ? ' volume--flash' : ''}`}
-          >
-            <div className="card__row">
-              <strong>Volume {v.volume ?? v.seq_volume}</strong>
-              <span className={`badge badge--${v.coleta ? 'ok' : 'neutral'}`}>
-                {v.coleta ? 'Coletado' : 'Pendente'}
-              </span>
-            </div>
-            <span>{v.produto ?? 'Produto não informado'}</span>
-            <span className="muted small">
-              {v.qr_code} · Série {v.numero_serie ?? '—'} · {v.quantidade_itens ?? 0} item(ns)
-            </span>
-            {v.coleta && <span className="muted small">Coletado em {formatDateTime(v.coleta.coletado_em)}</span>}
-          </li>
+          <VolumeItem key={v.id} volume={v} destaque={destaque === v.id} />
         ))}
         {visiveis.length === 0 && <li className="state">Nenhum volume nesta aba.</li>}
       </ul>

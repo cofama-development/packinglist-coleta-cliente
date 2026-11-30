@@ -1,4 +1,4 @@
-import { supabase } from '@/lib/supabase'
+import { supabase, type QueryData } from '@/lib/supabase'
 import type { Tables, TablesInsert, TablesUpdate } from '@/types'
 import { unwrap } from './errors'
 
@@ -34,4 +34,26 @@ export const deletePackinglist = async (id: number) => {
     'Excluir packinglist',
     supabase.from('packinglists').delete().eq('id', id).select().single(),
   )
+}
+
+/** Packinglists visíveis ao usuário (RLS) já com os volumes ativos e suas coletas (uma única consulta). */
+export const listPackinglistsComVolumes = () => {
+  const query = supabase
+    .from('packinglists')
+    .select('*, volumes(id, coletas(id))')
+    .eq('volumes.ativo', true)
+    .order('publicado_em', { ascending: false })
+  return unwrap<QueryData<typeof query>>('Listar packinglists', query)
+}
+
+/** Packinglist com os volumes ativos (ordenados) e a coleta de cada um (uma única consulta). */
+export const getPackinglistComVolumes = (id: number) => {
+  const query = supabase
+    .from('packinglists')
+    .select('*, volumes(*, coletas(*))')
+    .eq('id', id)
+    .eq('volumes.ativo', true)
+    .order('seq_volume', { referencedTable: 'volumes', ascending: true })
+    .single()
+  return unwrap<QueryData<typeof query>>('Buscar packinglist', query)
 }

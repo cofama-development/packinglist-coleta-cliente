@@ -53,8 +53,8 @@ Detalhes de comportamento:
 |---|---|
 | `react`, `react-dom` (19) | UI |
 | `react-router-dom` (7) | Rotas com *data router* (loaders, `errorElement`, redirects) |
-| `@supabase/supabase-js` | Client do Supabase (usado pela camada `src/api`) |
-| `html5-qrcode` | Leitura de QR code pela câmera |
+| `@supabase/auth-js`, `@supabase/postgrest-js` | Autenticação e consultas do Supabase (client montado em `src/lib/supabase.ts`) |
+| `qr-scanner` | Leitura de QR code pela câmera (leitor nativo do navegador ou Web Worker) |
 | `qrcode.react` | Gera QR codes na tela de teste `/dev/qrcodes` |
 
 ### Desenvolvimento (`devDependencies`)
@@ -143,6 +143,22 @@ Com o app aberto no celular:
 
 > As coletas são gravadas no banco real e **não há DELETE** liberado ao app. Para refazer os testes, remova as coletas pelo SQL Editor (`delete from coletas where id not like 'c0000000%'`) ou reexecute o seed em um banco limpo.
 
+### Desempenho (Lighthouse)
+
+Meça **sempre o build de produção** — o `yarn dev` serve milhares de linhas sem minificar e distorce completamente as métricas:
+
+```bash
+yarn build && yarn preview   # http://localhost:4173
+```
+
+Rode o Lighthouse em uma janela anônima (extensões interferem). O que mantém o app rápido:
+
+- telas pesadas (coleta com câmera e QR de teste) são carregadas sob demanda (`lazy` nas rotas);
+- cada tela faz **uma única consulta** ao Supabase (embeds), em paralelo com a do perfil, que fica em cache por 60 s;
+- coletar um volume da tela custa **uma requisição** (nenhuma se ele já aparece como coletado);
+- só Auth e PostgREST do Supabase entram no bundle, e o leitor de QR é leve (`qr-scanner`);
+- o `index.html` pinta um carregamento antes do JavaScript e faz `preconnect` ao Supabase.
+
 ### 3. Testando o PWA
 
 1. `yarn build && yarn preview`.
@@ -168,7 +184,7 @@ src/
 ├── services/          Camada usada pela UI (regras de negócio sobre src/api)
 ├── routes/            Definição das rotas e loaders (auth + dados)
 ├── pages/             Login, Home, Coleta, QrCodes (só dev), NotFound
-├── components/        AppLayout, QrScanner, ProgressBar, RouteError
+├── components/        AppLayout, Splash, QrScanner, ManualForm, VolumeItem, ProgressBar, RouteError
 ├── lib/               Client do Supabase e formatadores
 └── types/             Tipos gerados do banco + helpers
 ```
@@ -182,7 +198,7 @@ O roteamento usa o *data router* do react-router (`src/routes/index.tsx`). A aut
 ### Camadas de dados
 
 - **`src/api/`** — funções isoladas de requisição ao Supabase, uma por operação, organizadas por tabela (`clientes`, `packinglists`, `volumes`, `coletas`, `perfis`) mais `auth` e `rpc` (`meu_cliente_id`, `eh_admin`).
-- **`src/services/`** — o que a UI chama (`auth.ts`, `coletas.ts`). Compõe as funções de `src/api` e concentra as regras: bloquear perfil inativo, contar progresso, classificar o resultado de uma leitura de QR (`registrarColeta`). A sessão é mantida pelo próprio `supabase-js`.
+- **`src/services/`** — o que a UI chama (`auth.ts`, `coletas.ts`). Compõe as funções de `src/api` e concentra as regras: bloquear perfil inativo, contar progresso, classificar o resultado de uma leitura de QR (`registrarColeta`). A sessão é mantida pelo próprio `auth-js`.
 
 ### Tratamento de erros (`src/api/errors.ts`)
 
@@ -212,7 +228,7 @@ try {
 
 ### Scanner (`src/components/QrScanner.tsx`)
 
-Encapsula o `html5-qrcode` usando a câmera traseira (`facingMode: 'environment'`). As paradas/partidas da câmera são serializadas por uma promise de módulo (`teardown`) para evitar corrida em remontagens (StrictMode). Mostra mensagens específicas para permissão negada, câmera inexistente e contexto não seguro (sem HTTPS).
+Encapsula o `qr-scanner` usando a câmera traseira (`preferredCamera: 'environment'`). Usa o `BarcodeDetector` do navegador quando existe e, senão, decodifica em um Web Worker. Cada montagem cria e destrói o próprio `<video>`, então remontagens (StrictMode) não interferem entre si. Mostra mensagens específicas para permissão negada, câmera inexistente e contexto não seguro (sem HTTPS).
 
 ## Modelo de dados
 

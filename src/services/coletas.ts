@@ -1,8 +1,11 @@
 import { ApiError } from '@/api/errors'
-import { createColeta, listColetas } from '@/api/coletas'
-import { getPackinglist, listPackinglists } from '@/api/packinglists'
-import { getVolumeByQrCode, listVolumes } from '@/api/volumes'
-import { supabase } from '@/lib/supabase'
+import { createColeta, getColetaByVolume } from '@/api/coletas'
+import {
+  getPackinglist,
+  getPackinglistComVolumes,
+  listPackinglistsComVolumes,
+} from '@/api/packinglists'
+import { getVolumeByQrCode } from '@/api/volumes'
 import type { Tables } from '@/types'
 
 export type Packinglist = Tables<'packinglists'>
@@ -30,59 +33,58 @@ export type ResultadoColeta =
 
 // O RLS já restringe tudo ao cliente do usuário logado; os filtros abaixo são apenas refinamento.
 
-export async function listPackinglistsDoCliente(clienteId: number): Promise<PackinglistResumo[]> {
-  const [packinglists, coletas] = await Promise.all([
-    listPackinglists({ clienteId }),
-    listColetas(),
-  ])
-  const ids = packinglists.map((p) => p.id)
-  if (ids.length === 0) return []
-
-  // uma consulta só para os volumes de todas as packinglists
-  const { data, error } = await supabase
-    .from('volumes')
-    .select('id, packinglist_id')
-    .in('packinglist_id', ids)
-    .eq('ativo', true)
-  if (error) throw new ApiError('Listar volumes: erro ao consultar.', 'UNKNOWN', error)
-
-  const coletados = new Set(coletas.map((c) => c.volume_id))
-  return packinglists.map((p) => {
-    const volumes = (data ?? []).filter((v) => v.packinglist_id === p.id)
-    return {
-      ...p,
-      total: volumes.length,
-      coletados: volumes.filter((v) => coletados.has(v.id)).length,
-    }
-  })
+export async function listPackinglists(): Promise<PackinglistResumo[]> {
+  const packinglists = await listPackinglistsComVolumes()
+  return packinglists.map(({ volumes, ...packinglist }) => ({
+    ...packinglist,
+    total: volumes.length,
+    coletados: volumes.filter((v) => v.coletas).length,
+  }))
 }
 
-export async function getPackinglistDetalhe(
-  id: number,
-  clienteId: number,
-): Promise<PackinglistDetalhe> {
-  const packinglist = await getPackinglist(id)
-  if (packinglist.cliente_id !== clienteId) {
-    throw new ApiError('Packinglist não encontrada.', 'NOT_FOUND')
-  }
-  const [volumes, coletas] = await Promise.all([listVolumes(id), listColetas()])
-  const porVolume = new Map(coletas.map((c) => [c.volume_id, c]))
-
+export async function getPackinglistDetalhe(id: number): Promise<PackinglistDetalhe> {
+  const { volumes, ...packinglist } = await getPackinglistComVolumes(id)
   return {
     packinglist,
-    volumes: volumes
-      .filter((v) => v.ativo)
-      .map((v) => ({ ...v, coleta: porVolume.get(v.id) ?? null })),
+    volumes: volumes.map(({ coletas, ...volume }) => ({ ...volume, coleta: coletas })),
+  }
+}
+
+/** Insere a coleta; se o volume já tinha uma, devolve a existente. */
+async function coletar(volume: Volume, userId: string): Promise<ResultadoColeta> {
+  try {
+    const coleta = await createColeta({ volume_id: volume.id, user_id: userId })
+    return { status: 'coletado', volume: { ...volume, coleta } }
+  } catch (err) {
+    if (err instanceof ApiError && err.code === 'CONFLICT') {
+      // volume_id é único: já existe coleta
+      const existente = await getColetaByVolume(volume.id)
+      return { status: 'ja_coletado', volume: { ...volume, coleta: existente } }
+    }
+    throw err
   }
 }
 
 export async function registrarColeta(params: {
   packinglistId: number
-  clienteId: number
   userId: string
   qrCode: string
+  /** volumes já carregados na tela, usados para evitar consultas */
+  volumes: VolumeComColeta[]
 }): Promise<ResultadoColeta> {
   const qrCode = params.qrCode.trim()
+
+  // Caminho rápido (volume desta tela): no máximo uma requisição. O RLS continua validando o INSERT.
+  const conhecido = params.volumes.find((v) => v.qr_code === qrCode)
+  if (conhecido) {
+    if (conhecido.coleta) return { status: 'ja_coletado', volume: conhecido }
+    try {
+      return await coletar(conhecido, params.userId)
+    } catch (err) {
+      // recusado pelo RLS: algo mudou desde o carregamento; as consultas abaixo dizem o quê
+      if (!(err instanceof ApiError && err.code === 'FORBIDDEN')) throw err
+    }
+  }
 
   let volume: Volume
   try {
@@ -100,16 +102,5 @@ export async function registrarColeta(params: {
   const packinglist = await getPackinglist(params.packinglistId)
   if (packinglist.finalizado) return { status: 'packinglist_finalizada', volume }
 
-  try {
-    const coleta = await createColeta({ volume_id: volume.id, user_id: params.userId })
-    return { status: 'coletado', volume: { ...volume, coleta } }
-  } catch (err) {
-    if (err instanceof ApiError && err.code === 'CONFLICT') {
-      // volume_id é único: já existe coleta
-      const coletas = await listColetas()
-      const existente = coletas.find((c) => c.volume_id === volume.id)
-      if (existente) return { status: 'ja_coletado', volume: { ...volume, coleta: existente } }
-    }
-    throw err
-  }
+  return coletar(volume, params.userId)
 }
