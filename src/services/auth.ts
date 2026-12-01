@@ -1,3 +1,4 @@
+import type { User } from '@supabase/auth-js'
 import { signIn as apiSignIn, signOut as apiSignOut, getSession as apiGetSession } from '@/api/auth'
 import { ApiError } from '@/api/errors'
 import { getPerfilComCliente } from '@/api/perfis'
@@ -5,7 +6,8 @@ import { getPerfilComCliente } from '@/api/perfis'
 export interface Session {
   userId: string
   email: string
-  clienteId: number
+  /** null apenas para administrador sem cliente vinculado. */
+  clienteId: number | null
   clienteNome: string
 }
 
@@ -14,25 +16,38 @@ export interface Session {
 const CACHE_TTL_MS = 60_000
 let cache: { userId: string; at: number; session: Promise<Session> } | null = null
 
-async function fetchSession(userId: string, email: string): Promise<Session> {
-  const perfil = await getPerfilComCliente(userId)
-  if (!perfil.ativo) {
-    throw new ApiError('Usuário inativo. Entre em contato com o suporte.', 'FORBIDDEN')
-  }
-  return {
-    userId,
-    email,
-    clienteId: perfil.cliente_id,
-    clienteNome: perfil.clientes.nome,
+/** Mesma regra do eh_admin() no banco; app_metadata não é editável pelo próprio usuário. */
+const ehAdmin = (user: User) => user.app_metadata.role === 'admin'
+
+/** Perfil do usuário; o administrador pode não ter um (não precisa de cliente vinculado). */
+async function buscarPerfil(user: User) {
+  try {
+    return await getPerfilComCliente(user.id)
+  } catch (err) {
+    if (ehAdmin(user) && err instanceof ApiError && err.code === 'NOT_FOUND') return null
+    throw err
   }
 }
 
-function loadSession(userId: string, email: string): Promise<Session> {
-  if (cache && cache.userId === userId && Date.now() - cache.at < CACHE_TTL_MS) {
+async function fetchSession(user: User): Promise<Session> {
+  const perfil = await buscarPerfil(user)
+  if (perfil && !perfil.ativo) {
+    throw new ApiError('Usuário inativo. Entre em contato com o suporte.', 'FORBIDDEN')
+  }
+  return {
+    userId: user.id,
+    email: user.email ?? '',
+    clienteId: perfil?.cliente_id ?? null,
+    clienteNome: perfil?.clientes.nome ?? 'Administrador',
+  }
+}
+
+function loadSession(user: User): Promise<Session> {
+  if (cache && cache.userId === user.id && Date.now() - cache.at < CACHE_TTL_MS) {
     return cache.session
   }
-  const session = fetchSession(userId, email)
-  const entry = { userId, at: Date.now(), session }
+  const session = fetchSession(user)
+  const entry = { userId: user.id, at: Date.now(), session }
   cache = entry
   session.catch(() => {
     if (cache === entry) cache = null
@@ -40,11 +55,11 @@ function loadSession(userId: string, email: string): Promise<Session> {
   return session
 }
 
-/** Autentica e carrega o perfil/cliente. Perfil inativo ou inexistente é bloqueado. */
+/** Autentica e carrega o perfil/cliente. Perfil inativo é bloqueado; inexistente, só para não admin. */
 export async function signIn(email: string, senha: string): Promise<Session> {
   const auth = await apiSignIn(email.trim(), senha)
   try {
-    return await loadSession(auth.user.id, auth.user.email ?? email)
+    return await loadSession(auth.user)
   } catch (err) {
     await signOut().catch(() => {})
     if (err instanceof ApiError && err.code === 'NOT_FOUND') {
@@ -59,7 +74,7 @@ export async function getSession(): Promise<Session | null> {
   const auth = await apiGetSession()
   if (!auth) return null
   try {
-    return await loadSession(auth.user.id, auth.user.email ?? '')
+    return await loadSession(auth.user)
   } catch (err) {
     if (err instanceof ApiError && err.code === 'FORBIDDEN') {
       await signOut().catch(() => {})

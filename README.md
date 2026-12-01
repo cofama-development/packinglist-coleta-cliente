@@ -40,7 +40,7 @@ Detalhes de comportamento:
 
 - Leituras repetidas do **mesmo código** em menos de 2,5 s são ignoradas (a câmera lê o mesmo QR várias vezes por segundo).
 - Enquanto uma coleta está sendo registrada, novas leituras são ignoradas.
-- Há um campo para **digitar o código manualmente**, caso a câmera falhe ou não esteja disponível (ex.: desktop).
+- Há um campo para **digitar o código manualmente**, caso a câmera falhe ou não esteja disponível (ex.: desktop). Ele aceita o id do volume (o número impresso abaixo do QR code) ou o conteúdo completo do QR.
 - Rotas protegidas: sem sessão, qualquer rota redireciona para `/login`; com sessão, `/login` redireciona para `/`.
 - Packinglist de outro cliente se comporta como inexistente (404): o RLS do banco já esconde os dados e o app trata o caso.
 - `finalizado = true` bloqueia novas coletas (regra da política de INSERT em `coletas`).

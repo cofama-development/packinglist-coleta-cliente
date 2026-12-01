@@ -5,7 +5,7 @@ import {
   getPackinglistComVolumes,
   listPackinglistsComVolumes,
 } from '@/api/packinglists'
-import { getVolumeByQrCode } from '@/api/volumes'
+import { getVolume, getVolumeByQrCode } from '@/api/volumes'
 import type { Tables } from '@/types'
 
 export type Packinglist = Tables<'packinglists'>
@@ -68,14 +68,18 @@ async function coletar(volume: Volume, userId: string): Promise<ResultadoColeta>
 export async function registrarColeta(params: {
   packinglistId: number
   userId: string
-  qrCode: string
+  /** conteúdo do QR code ou, na digitação manual, também o id do volume */
+  codigo: string
+  manual?: boolean
   /** volumes já carregados na tela, usados para evitar consultas */
   volumes: VolumeComColeta[]
 }): Promise<ResultadoColeta> {
-  const qrCode = params.qrCode.trim()
+  const codigo = params.codigo.trim()
+  // O id é o número impresso abaixo do QR code; a câmera continua exigindo o conteúdo completo.
+  const volumeId = params.manual && /^\d{1,15}$/.test(codigo) ? Number(codigo) : null
 
   // Caminho rápido (volume desta tela): no máximo uma requisição. O RLS continua validando o INSERT.
-  const conhecido = params.volumes.find((v) => v.qr_code === qrCode)
+  const conhecido = params.volumes.find((v) => v.qr_code === codigo || v.id === volumeId)
   if (conhecido) {
     if (conhecido.coleta) return { status: 'ja_coletado', volume: conhecido }
     try {
@@ -88,7 +92,7 @@ export async function registrarColeta(params: {
 
   let volume: Volume
   try {
-    volume = await getVolumeByQrCode(qrCode)
+    volume = await (volumeId === null ? getVolumeByQrCode(codigo) : getVolume(volumeId))
   } catch (err) {
     // volume inexistente ou de outro cliente (RLS esconde): mesma resposta
     if (err instanceof ApiError && err.code === 'NOT_FOUND') return { status: 'nao_encontrado' }

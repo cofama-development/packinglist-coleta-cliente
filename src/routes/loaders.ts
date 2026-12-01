@@ -23,9 +23,13 @@ export const appLoader = () => requireSession()
 export const loginLoader = async () => ((await getSession()) ? redirect('/') : null)
 
 // O RLS já limita as consultas ao cliente do usuário; o filtro por cliente é só refinamento (admin).
+// Administrador sem cliente vinculado vê todas.
+const doCliente = (session: Session, clienteId: number) =>
+  session.clienteId === null || session.clienteId === clienteId
+
 export const homeLoader = async () => {
   const [session, packinglists] = await comSessao(listPackinglists)
-  return packinglists.filter((p) => p.cliente_id === session.clienteId)
+  return packinglists.filter((p) => doCliente(session, p.cliente_id))
 }
 
 export const coletaLoader = async ({ params }: LoaderFunctionArgs) => {
@@ -36,7 +40,7 @@ export const coletaLoader = async ({ params }: LoaderFunctionArgs) => {
     throw naoEncontrada()
   }
   const [session, detalhe] = await comSessao(() => getPackinglistDetalhe(id))
-  if (detalhe.packinglist.cliente_id !== session.clienteId) throw naoEncontrada()
+  if (!doCliente(session, detalhe.packinglist.cliente_id)) throw naoEncontrada()
   return detalhe
 }
 

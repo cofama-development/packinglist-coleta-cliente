@@ -44,7 +44,7 @@ export default function Coleta() {
   }, [])
 
   const processar = useCallback(
-    async (raw: string) => {
+    async (raw: string, manual = false) => {
       const code = raw.trim()
       if (!code || busy.current) return
       const now = Date.now()
@@ -56,7 +56,8 @@ export default function Coleta() {
         const r = await registrarColeta({
           packinglistId: packinglist.id,
           userId: session.userId,
-          qrCode: code,
+          codigo: code,
+          manual,
           volumes,
         })
         if (r.status === 'coletado' || r.status === 'ja_coletado') {
@@ -83,7 +84,7 @@ export default function Coleta() {
             mostrar({ tone: 'error', message: 'Esta packinglist já foi finalizada e não aceita novas coletas.' })
             break
           case 'nao_encontrado':
-            mostrar({ tone: 'error', message: `QR code "${code}" não reconhecido.` })
+            mostrar({ tone: 'error', message: `Código "${code}" não reconhecido.` })
             break
         }
       } catch (err) {
@@ -127,7 +128,7 @@ export default function Coleta() {
       ) : (
         <>
           <QrScanner onScan={processar} />
-          <ManualForm onSubmit={processar} />
+          <ManualForm onSubmit={(codigo) => processar(codigo, true)} />
         </>
       )}
 

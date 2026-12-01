@@ -14,7 +14,7 @@ export default function ManualForm({ onSubmit }: { onSubmit: (code: string) => v
     <form className="manual" onSubmit={handleSubmit}>
       <input
         type="text"
-        placeholder="Ou digite o código (ex.: PL1001-V003)"
+        placeholder="Ou digite o id do volume (ex.: 14766)"
         value={codigo}
         onChange={(e) => setCodigo(e.target.value)}
         autoCapitalize="characters"
