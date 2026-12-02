@@ -27,7 +27,10 @@ export default function Home() {
               <li key={p.id}>
                 <Link to={`/packinglists/${p.id}`} className="card card--link">
                   <div className="card__row">
-                    <strong>PL #{p.id}</strong>
+                    <strong>
+                      PL #{p.id}
+                      {p.nome_maquina && ` · ${p.nome_maquina}`}
+                    </strong>
                     <span className={`badge badge--${s.tone}`}>{s.label}</span>
                   </div>
                   <dl className="meta">

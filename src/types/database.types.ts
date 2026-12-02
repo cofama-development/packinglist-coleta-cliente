@@ -19,6 +19,7 @@ export type Database = {
           id: number
           nome: string
         }
+        ComputedFields: never
         Insert: {
           id: number
           nome: string
@@ -36,6 +37,7 @@ export type Database = {
           user_id: string
           volume_id: number
         }
+        ComputedFields: never
         Insert: {
           coletado_em?: string
           id?: string
@@ -67,8 +69,10 @@ export type Database = {
           invoice: string | null
           local_destino: string | null
           meio_transporte: string | null
+          nome_maquina: string | null
           publicado_em: string
         }
+        ComputedFields: never
         Insert: {
           cliente_id: number
           dt_criacao?: string | null
@@ -77,6 +81,7 @@ export type Database = {
           invoice?: string | null
           local_destino?: string | null
           meio_transporte?: string | null
+          nome_maquina?: string | null
           publicado_em?: string
         }
         Update: {
@@ -87,6 +92,7 @@ export type Database = {
           invoice?: string | null
           local_destino?: string | null
           meio_transporte?: string | null
+          nome_maquina?: string | null
           publicado_em?: string
         }
         Relationships: [
@@ -104,7 +110,9 @@ export type Database = {
           ativo: boolean
           cliente_id: number
           user_id: string
+          email: string | null
         }
+        ComputedFields: "email"
         Insert: {
           ativo?: boolean
           cliente_id: number
@@ -138,6 +146,7 @@ export type Database = {
           seq_volume: number | null
           volume: string | null
         }
+        ComputedFields: never
         Insert: {
           ativo?: boolean
           id: number
@@ -177,8 +186,37 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      eh_admin: { Args: never; Returns: boolean }
-      meu_cliente_id: { Args: never; Returns: number }
+      atualizar_acesso_cliente: { Args: { payload: Json }; Returns: string }
+      criar_acesso_cliente: { Args: { payload: Json }; Returns: string }
+      eh_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
+      email: {
+        Args: {
+          perfil: Omit<
+            Database["public"]["Tables"]["perfis"]["Row"],
+            Database["public"]["Tables"]["perfis"]["ComputedFields"]
+          >
+        }
+        Returns: string
+      }
+      excluir_acesso_cliente: {
+        Args: { p_user_id: string }
+        Returns: undefined
+      }
+      listar_acessos_clientes: {
+        Args: { p_ativo?: boolean; p_busca?: string; p_cliente_id?: number }
+        Returns: {
+          ativo: boolean
+          cliente_id: number
+          cliente_nome: string
+          criado_em: string
+          email: string
+          nome: string
+          ultimo_acesso_em: string
+          user_id: string
+        }[]
+      }
+      meu_cliente_id: { Args: Record<PropertyKey, never>; Returns: number }
+      publicar_packinglist: { Args: { payload: Json }; Returns: Json }
     }
     Enums: {
       [_ in never]: never

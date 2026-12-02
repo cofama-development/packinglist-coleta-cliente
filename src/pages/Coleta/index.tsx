@@ -106,7 +106,10 @@ export default function Coleta() {
   return (
     <>
       <Link to="/" className="back">← Packinglists</Link>
-      <h1>PL #{packinglist.id}</h1>
+      <h1>
+        PL #{packinglist.id}
+        {packinglist.nome_maquina && ` · ${packinglist.nome_maquina}`}
+      </h1>
       <p className="muted">
         {packinglist.invoice ?? 'Sem invoice'} · {packinglist.local_destino ?? 'Sem destino'}
       </p>
