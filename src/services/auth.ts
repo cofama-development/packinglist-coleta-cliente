@@ -1,5 +1,10 @@
 import type { User } from '@supabase/auth-js'
-import { signIn as apiSignIn, signOut as apiSignOut, getSession as apiGetSession } from '@/api/auth'
+import {
+  signIn as apiSignIn,
+  signOut as apiSignOut,
+  getSession as apiGetSession,
+  updatePassword as apiUpdatePassword,
+} from '@/api/auth'
 import { ApiError } from '@/api/errors'
 import { getPerfilComCliente } from '@/api/perfis'
 
@@ -9,6 +14,8 @@ export interface Session {
   /** null apenas para administrador sem cliente vinculado. */
   clienteId: number | null
   clienteNome: string
+  /** true enquanto o usuário ainda usa a senha padrão definida pelo painel administrativo. */
+  precisaTrocarSenha: boolean
 }
 
 // Os loaders das rotas pedem a sessão em paralelo: o cache evita consultas repetidas ao perfil.
@@ -39,6 +46,8 @@ async function fetchSession(user: User): Promise<Session> {
     email: user.email ?? '',
     clienteId: perfil?.cliente_id ?? null,
     clienteNome: perfil?.clientes.nome ?? 'Administrador',
+    // user_metadata é editável pelo próprio usuário: serve só para lembrar, não é controle de acesso
+    precisaTrocarSenha: user.user_metadata?.senha_alterada !== true,
   }
 }
 
@@ -95,4 +104,10 @@ export async function temLoginSalvo(): Promise<boolean> {
 export async function signOut(): Promise<void> {
   cache = null
   await apiSignOut()
+}
+
+/** Define a nova senha (substitui a padrão) e invalida o cache para a sessão refletir a troca. */
+export async function alterarSenha(novaSenha: string): Promise<void> {
+  await apiUpdatePassword(novaSenha)
+  cache = null
 }

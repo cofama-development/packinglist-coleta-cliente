@@ -4,9 +4,11 @@ import {
   Outlet,
   useNavigate,
   useNavigation,
+  useRevalidator,
   useRouteLoaderData,
 } from 'react-router-dom'
 import logo from '@/assets/logo.webp'
+import TrocarSenhaModal from '@/components/TrocarSenhaModal'
 import { signOut, type Session } from '@/services/auth'
 
 function iniciais(nome: string | null | undefined) {
@@ -65,6 +67,7 @@ export default function AppLayout() {
   const session = useRouteLoaderData('app') as Session
   const navigate = useNavigate()
   const carregando = useNavigation().state !== 'idle'
+  const { revalidate } = useRevalidator()
 
   async function handleSignOut() {
     await signOut().catch(() => {})
@@ -84,6 +87,9 @@ export default function AppLayout() {
       <main className="content">
         <Outlet />
       </main>
+      {session.precisaTrocarSenha && (
+        <TrocarSenhaModal onDone={revalidate} onSignOut={handleSignOut} />
+      )}
     </div>
   )
 }
