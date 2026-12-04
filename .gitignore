@@ -1,9 +1,15 @@
 node_modules
 dist
 .env
-.env*.local
+.env.*
+!.env.example
 *.log
 .DS_Store
 dev-dist
 supabase/.temp
 *.tsbuildinfo
+
+# Claude Code (arquivos locais)
+CLAUDE.md
+CLAUDE.local.md
+.claude/

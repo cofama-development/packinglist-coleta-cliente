@@ -11,7 +11,8 @@ import { getPerfilComCliente } from '@/api/perfis'
 export interface Session {
   userId: string
   email: string
-  /** null apenas para administrador sem cliente vinculado. */
+  admin: boolean
+  /** null para administrador, que não é restrito a um cliente. */
   clienteId: number | null
   clienteNome: string
   /** true enquanto o usuário ainda usa a senha padrão definida pelo painel administrativo. */
@@ -23,15 +24,18 @@ export interface Session {
 const CACHE_TTL_MS = 60_000
 let cache: { userId: string; at: number; session: Promise<Session> } | null = null
 
-/** Mesma regra do eh_admin() no banco; app_metadata não é editável pelo próprio usuário. */
-const ehAdmin = (user: User) => user.app_metadata.role === 'admin'
+type Perfil = Awaited<ReturnType<typeof getPerfilComCliente>>
+
+// Mesma regra do eh_admin() no banco: perfis.role ou app_metadata, nenhum editável pelo próprio usuário.
+const ehAdmin = (user: User, perfil: Perfil | null) =>
+  user.app_metadata.role === 'admin' || perfil?.role === 'Admin'
 
 /** Perfil do usuário; o administrador pode não ter um (não precisa de cliente vinculado). */
 async function buscarPerfil(user: User) {
   try {
     return await getPerfilComCliente(user.id)
   } catch (err) {
-    if (ehAdmin(user) && err instanceof ApiError && err.code === 'NOT_FOUND') return null
+    if (ehAdmin(user, null) && err instanceof ApiError && err.code === 'NOT_FOUND') return null
     throw err
   }
 }
@@ -41,11 +45,16 @@ async function fetchSession(user: User): Promise<Session> {
   if (perfil && !perfil.ativo) {
     throw new ApiError('Usuário inativo. Entre em contato com o suporte.', 'FORBIDDEN')
   }
+  const admin = ehAdmin(user, perfil)
+  if (!admin && perfil?.cliente_id == null) {
+    throw new ApiError('Usuário sem cliente vinculado.', 'FORBIDDEN')
+  }
   return {
     userId: user.id,
     email: user.email ?? '',
-    clienteId: perfil?.cliente_id ?? null,
-    clienteNome: perfil?.clientes.nome ?? 'Administrador',
+    admin,
+    clienteId: admin ? null : (perfil?.cliente_id ?? null),
+    clienteNome: admin ? 'Administrador' : (perfil?.clientes?.nome ?? ''),
     // user_metadata é editável pelo próprio usuário: serve só para lembrar, não é controle de acesso
     precisaTrocarSenha: user.user_metadata?.senha_alterada !== true,
   }

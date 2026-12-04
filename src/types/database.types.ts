@@ -108,19 +108,22 @@ export type Database = {
       perfis: {
         Row: {
           ativo: boolean
-          cliente_id: number
+          cliente_id: number | null
+          role: Database["public"]["Enums"]["User Role"] | null
           user_id: string
           email: string | null
         }
         ComputedFields: "email"
         Insert: {
           ativo?: boolean
-          cliente_id: number
+          cliente_id?: number | null
+          role?: Database["public"]["Enums"]["User Role"] | null
           user_id: string
         }
         Update: {
           ativo?: boolean
-          cliente_id?: number
+          cliente_id?: number | null
+          role?: Database["public"]["Enums"]["User Role"] | null
           user_id?: string
         }
         Relationships: [
@@ -205,6 +208,7 @@ export type Database = {
       listar_acessos_clientes: {
         Args: { p_ativo?: boolean; p_busca?: string; p_cliente_id?: number }
         Returns: {
+          admin: boolean
           ativo: boolean
           cliente_id: number
           cliente_nome: string
@@ -219,7 +223,7 @@ export type Database = {
       publicar_packinglist: { Args: { payload: Json }; Returns: Json }
     }
     Enums: {
-      [_ in never]: never
+      "User Role": "Admin" | "Collaborator" | "Customer"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -346,6 +350,8 @@ export type CompositeTypes<
 
 export const Constants = {
   public: {
-    Enums: {},
+    Enums: {
+      "User Role": ["Admin", "Collaborator", "Customer"],
+    },
   },
 } as const

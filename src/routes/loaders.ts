@@ -22,10 +22,10 @@ export const appLoader = () => requireSession()
 
 export const loginLoader = async () => ((await getSession()) ? redirect('/') : null)
 
-// O RLS já limita as consultas ao cliente do usuário; o filtro por cliente é só refinamento (admin).
-// Administrador sem cliente vinculado vê todas.
+// O RLS já limita as consultas ao cliente do usuário; o filtro por cliente é só refinamento.
+// Administrador vê todas.
 const doCliente = (session: Session, clienteId: number) =>
-  session.clienteId === null || session.clienteId === clienteId
+  session.admin || session.clienteId === clienteId
 
 export const homeLoader = async () => {
   const [session, packinglists] = await comSessao(listPackinglists)
